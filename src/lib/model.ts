@@ -2,6 +2,7 @@ export type Locale = 'zh' | 'en';
 export type DecorationMode = 'mixed' | 'photos' | 'ornaments';
 export type Aspect = 'landscape' | 'portrait' | 'square';
 export type VideoFormat = 'mp4' | 'webm';
+export type CameraMotion = 'drift' | 'turntable' | 'still';
 
 export interface Palette {
   id: string;
@@ -28,6 +29,7 @@ export interface SceneSettings {
   density: number;
   speed: number;
   ribbonWidth: number;
+  cameraMotion: CameraMotion;
   photoIds: string[];
   copy: Record<Locale, SceneCopy>;
 }
@@ -55,7 +57,7 @@ export function defaultSettings(): SceneSettings {
   return {
     version: 1, locale: 'zh', paletteId: p.id,
     light: p.light, ribbon: p.ribbon, atmosphere: p.atmosphere,
-    mode: 'mixed', density: 75, speed: 50, ribbonWidth: 55,
+    mode: 'mixed', density: 75, speed: 50, ribbonWidth: 55, cameraMotion: 'drift',
     photoIds: ['sample-0', 'sample-1', 'sample-2', 'sample-3', 'sample-4', 'sample-5', 'sample-6'],
     copy: {
       zh: { title: 'Merry Christmas', subtitle: '把这一年的闪光时刻，挂在树上。', edition: 'DECEMBER 25' },
@@ -94,6 +96,7 @@ export function validateSettings(raw: unknown): SceneSettings {
     light: isHexColor(data.light) ? data.light : base.light,
     ribbon: isHexColor(data.ribbon) ? data.ribbon : base.ribbon,
     atmosphere: isHexColor(data.atmosphere) ? data.atmosphere : base.atmosphere,
+    cameraMotion: data.cameraMotion === 'turntable' || data.cameraMotion === 'still' ? data.cameraMotion : 'drift',
     mode: data.mode === 'photos' || data.mode === 'ornaments' ? data.mode : 'mixed',
     density: number(data.density, base.density), speed: number(data.speed, base.speed),
     ribbonWidth: number(data.ribbonWidth, base.ribbonWidth),

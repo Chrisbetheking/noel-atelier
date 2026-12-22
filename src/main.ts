@@ -1,9 +1,10 @@
 import './style.css';
 import { makeArtwork, sampleNames } from './lib/artwork';
-import { applyPalette, defaultSettings, palettes, type Aspect, type Locale, type PhotoRecord, type SceneSettings } from './lib/model';
+import { applyPalette, defaultSettings, palettes, type Aspect, type CameraMotion, type Locale, type PhotoRecord, type SceneSettings } from './lib/model';
 import { aspectSize } from './lib/math';
 import { deletePhoto, loadSettings, preparePhoto, readPhotos, saveSettings, writePhoto } from './lib/storage';
 import { downloadBlob, exportVideo, type ExportOptions } from './lib/video';
+import { exportMotionImage, type ImageExport } from './lib/motion-export';
 import { TreeScene } from './scene/tree';
 import { icon, mark } from './ui/icons';
 import { translator, type MessageKey } from './ui/i18n';
@@ -17,11 +18,12 @@ let t = translator(settings.locale);
 let tab: Tab = 'style';
 let view: View = 'fit';
 let clean = false;
-let playing = true;
+let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let time = 4.2;
 let dirty = true;
 let exporting = false;
 let exportController: AbortController | null = null;
+let exportKind: 'video' | ImageExport = 'video';
 let modal: Modal | null = null;
 let result: Blob | null = null;
 let resultName = '';
@@ -174,7 +176,10 @@ function renderPanel(): void {
       section(t('decoration'), `<div class="segmented">
         ${(['mixed', 'photos', 'ornaments'] as const).map(mode => `<button type="button" data-mode="${mode}" class="${settings.mode === mode ? 'selected' : ''}" aria-pressed="${settings.mode === mode}">${t(mode === 'photos' ? 'photoMode' : mode)}</button>`).join('')}
       </div>`) +
-      section(t('motion'), `<div class="sliders">${slider('density')}${slider('ribbonWidth')}${slider('speed')}</div>`);
+      section(t('motion'), `<div class="sliders">${slider('density')}${slider('ribbonWidth')}${slider('speed')}</div>
+        <div class="field-label camera-setting">${t('cameraMotion')}<div class="segmented">
+          ${(['drift', 'turntable', 'still'] as CameraMotion[]).map(value => `<button type="button" data-camera-motion="${value}" class="${settings.cameraMotion === value ? 'selected' : ''}" aria-pressed="${settings.cameraMotion === value}">${t(value)}</button>`).join('')}
+        </div></div>`);
   } else if (tab === 'photos') {
     panel.innerHTML = `
       <button class="dropzone" data-action="upload" type="button">
@@ -234,14 +239,17 @@ function exportModal(): void {
   showModal('export', `${modalHead(t('export'))}<div class="modal-body export-body">
     <p class="modal-intro">${t('exportHint')}</p>
     <div class="export-fields">
+      <div class="field-label">${t('outputType')}<div class="segmented">
+        ${(['video', 'webp', 'live'] as const).map((kind, i) => `<button type="button" data-kind="${kind}" class="${exportKind === kind ? 'selected' : ''}" aria-pressed="${exportKind === kind}">${t((['videoOutput', 'webpOutput', 'liveOutput'] as const)[i])}</button>`).join('')}
+      </div></div>
       <div class="field-label">${t('aspect')}<div class="segmented">
         ${(['landscape', 'portrait', 'square'] as const).map(v => option('aspect', v, t(v))).join('')}</div></div>
       <div class="field-label">${t('resolution')}<div class="segmented">${([720, 1080] as const).map(v => option('resolution', v, `${v}p`)).join('')}</div></div>
-      <div class="field-label">${t('frameRate')}<div class="segmented">${([24, 30] as const).map(v => option('fps', v, `${v} fps`)).join('')}</div></div>
+      ${exportKind === 'video' ? `<div class="field-label">${t('frameRate')}<div class="segmented">${([24, 30] as const).map(v => option('fps', v, `${v} fps`)).join('')}</div></div>
       <div class="field-label">${t('duration')}<div class="segmented">${([8, 12, 16] as const).map(v => option('duration', v, `${v} ${t('seconds')}`)).join('')}</div></div>
-      <div class="field-label">${t('format')}<div class="segmented">${(['mp4', 'webm'] as const).map(v => option('format', v, v.toUpperCase())).join('')}</div></div>
+      <div class="field-label">${t('format')}<div class="segmented">${(['mp4', 'webm'] as const).map(v => option('format', v, v.toUpperCase())).join('')}</div></div>` : ''}
     </div>
-    <p class="export-note">${w} × ${h} · ${t('exportNote')}</p>
+    <p class="export-note">${w} × ${h} · ${t(exportKind === 'video' ? 'exportNote' : exportKind === 'webp' ? 'webpNote' : 'liveNote')}</p>
     <div class="modal-footer"><button type="button" class="secondary-button" data-action="close">${t('cancel')}</button>
       <button type="button" class="primary-button" data-action="start-export">${icon('film', 17)}${t('startExport')}</button></div>
   </div>`);
@@ -257,22 +265,26 @@ async function startExport(): Promise<void> {
   </div>`);
   const snapshot = structuredClone(settings);
   try {
-    result = await exportVideo(scene, snapshot, { ...options }, controller.signal, fraction => {
+    const updateProgress = (fraction: number) => {
       const percent = Math.round(fraction * 100);
       const bar = document.querySelector<HTMLElement>('#export-progress-bar');
       const number = document.querySelector<HTMLElement>('#export-progress-number');
       if (bar) bar.style.width = `${percent}%`;
       if (number) number.textContent = `${percent}%`;
-    });
-    resultName = `noel-atelier-${options.aspect}-${options.resolution}.${options.format}`;
+    };
+    result = exportKind === 'video'
+      ? await exportVideo(scene, snapshot, { ...options }, controller.signal, updateProgress)
+      : await exportMotionImage(scene, snapshot, { ...options }, exportKind, controller.signal, updateProgress);
+    const extension = exportKind === 'video' ? options.format : exportKind === 'webp' ? 'webp' : 'zip';
+    resultName = `noel-atelier-${options.aspect}-${options.resolution}.${extension}`;
     showModal('export', `${modalHead(t('exportDone'))}<div class="modal-body">
-      <p class="modal-intro">${options.format.toUpperCase()} · ${Math.round(result.size / 1024 / 1024 * 10) / 10} MB</p>
+      <p class="modal-intro">${extension.toUpperCase()} · ${Math.round(result.size / 1024 / 1024 * 10) / 10} MB</p>
       <div class="modal-footer"><button type="button" class="primary-button" data-action="download">${icon('download')}${t('downloadAgain')}</button></div>
     </div>`);
   } catch (error) {
     if (controller.signal.aborted) { exportController = null; closeModal(); toast(t('exportCancelled')); }
     else {
-      const message = error instanceof Error && error.message === 'unsupported' ? t('unsupported') : t('exportFailed');
+      const message = error instanceof Error && error.message === 'unsupported' ? t(exportKind === 'live' ? 'liveUnsupported' : 'unsupported') : t('exportFailed');
       showModal('export', `${modalHead(t('exportFailed'))}<div class="modal-body"><p class="modal-intro">${message}</p>
         <div class="modal-footer"><button class="secondary-button" data-action="export">${t('format')}</button></div></div>`);
     }
@@ -436,6 +448,12 @@ app.addEventListener('click', event => {
   }
   if (photo) { togglePhoto(photo); return; }
   if (deleteId) { confirmModal('delete', deleteId); return; }
+  if (button.dataset.cameraMotion) {
+    settings.cameraMotion = button.dataset.cameraMotion as CameraMotion; persist(); renderPanel(); return;
+  }
+  if (button.dataset.kind) {
+    exportKind = button.dataset.kind as 'video' | ImageExport; exportModal(); return;
+  }
   if (option && value) {
     if (option === 'aspect') options.aspect = value as Aspect;
     if (option === 'resolution') options.resolution = Number(value) as 720 | 1080;
@@ -551,7 +569,7 @@ let previous = performance.now(), lastPaint = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000)); previous = now;
-  if (document.hidden || exporting || now - lastPaint < 1000 / 40) return;
+  if (document.hidden || exporting || modal || now - lastPaint < 1000 / 40) return;
   if (!playing && !dirty) return;
   lastPaint = now;
   if (playing) { time += dt; if (time >= 12) time = 3.5; }

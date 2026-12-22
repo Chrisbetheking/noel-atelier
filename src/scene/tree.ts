@@ -3,6 +3,7 @@ import { clamp, randomGenerator, smoothstep } from '../lib/math';
 import type { PhotoRecord, SceneSettings } from '../lib/model';
 import { Backdrop } from './backdrop';
 import { paintCopy } from './typography';
+import { pineNeedles } from './needles';
 
 const HEIGHT = 8.25;
 const RADIUS = 3.05;
@@ -214,6 +215,7 @@ export class TreeScene {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointMaterial: THREE.ShaderMaterial;
   private readonly fiberMaterial: THREE.LineBasicMaterial;
+  private readonly needleMaterial: THREE.MeshStandardMaterial;
   private readonly ribbonMaterial: THREE.ShaderMaterial;
   private readonly ribbon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly star: THREE.Group;
@@ -309,6 +311,11 @@ export class TreeScene {
       color: '#f8c8dc', transparent: true, opacity: .065, blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.tree.add(new THREE.LineSegments(makeFibers(), this.fiberMaterial));
+    this.needleMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true, transparent: true, opacity: .38, depthWrite: false,
+      side: THREE.DoubleSide, roughness: .60, metalness: .18,
+    });
+    this.tree.add(new THREE.Mesh(pineNeedles(HEIGHT, RADIUS, TIERS), this.needleMaterial));
     this.ribbonMaterial = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color('#e7b98c') } },
       transparent: true, side: THREE.DoubleSide, depthWrite: false,
@@ -473,13 +480,17 @@ export class TreeScene {
 
     const t = seconds * (.55 + settings.speed / 100 * .9);
     const reveal = smoothstep(0, 3.35, t);
-    this.tree.rotation.y = this.yaw + Math.sin(t * .32) * .10;
+    const motion = settings.cameraMotion === 'turntable' ? (seconds - 3.5) / 8.5 * TAU
+      : settings.cameraMotion === 'drift' ? Math.sin(t * .32) * .48 : 0;
+    this.tree.rotation.y = this.yaw + motion;
     this.pointMaterial.uniforms.uLight.value.set(settings.light);
     this.pointMaterial.uniforms.uRibbon.value.set(settings.ribbon);
     this.pointMaterial.uniforms.uTime.value = t;
     this.pointMaterial.uniforms.uReveal.value = reveal;
     this.pointMaterial.uniforms.uDensity.value = .32 + settings.density / 100 * .68;
     this.pointMaterial.uniforms.uScale.value = Math.max(.6, height / 700);
+    this.needleMaterial.color.set(settings.light);
+    this.needleMaterial.opacity = .30 * reveal * (.60 + settings.density / 100 * .50);
     this.fiberMaterial.color.set(settings.light);
     this.fiberMaterial.opacity = .07 * reveal * (.55 + settings.density / 100 * .6);
     this.ribbonMaterial.uniforms.uColor.value.set(settings.ribbon);
