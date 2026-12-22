@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Four tree designs and selectable tree toppers
+- Independent side layouts, ornaments, colors, and photo assignments
+- Bilingual greeting templates with recipient and sender fields
+- Added validation and browser coverage for customization
+
 ## 1.1.0
 
 - Animated WebP export and experimental iPhone Live Photo resource pairs

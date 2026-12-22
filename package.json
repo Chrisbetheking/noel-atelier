@@ -1,6 +1,6 @@
 {
   "name": "noel-atelier",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "A local-first Christmas photo tree and motion card studio.",
@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "lint": "eslint src tests vite.config.ts",
-    "check": "npm run lint && npm run test && npm run build"
+    "check": "npm run lint && npm run test && npm run build",
+    "demo:render": "node scripts/render-demo.mjs"
   },
   "dependencies": {
     "mediabunny": "^1.66.8",
