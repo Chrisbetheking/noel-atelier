@@ -192,3 +192,5 @@ select { border: 1px solid var(--line); border-radius: 7px; padding: 6px 24px 6p
 
 .mobile-guide { display: none; }
 @media (max-width: 760px) { .mobile-guide { display: inline-flex; } }
+
+.camera-setting { margin-top: 18px; }
