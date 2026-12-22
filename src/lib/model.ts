@@ -1,3 +1,4 @@
+import { defaultFaces, validateFaces, treeTypes, toppers, getPreset, type TreeType, type Topper, type Face, type FaceDesign } from './customization';
 export type Locale = 'zh' | 'en';
 export type DecorationMode = 'mixed' | 'photos' | 'ornaments';
 export type Aspect = 'landscape' | 'portrait' | 'square';
@@ -16,6 +17,9 @@ export interface SceneCopy {
   title: string;
   subtitle: string;
   edition: string;
+  recipient: string;
+  signature: string;
+  preset: string;
 }
 
 export interface SceneSettings {
@@ -31,6 +35,9 @@ export interface SceneSettings {
   ribbonWidth: number;
   cameraMotion: CameraMotion;
   photoIds: string[];
+  treeType: TreeType;
+  topper: Topper;
+  faces: Record<Face, FaceDesign>;
   copy: Record<Locale, SceneCopy>;
 }
 
@@ -58,10 +65,11 @@ export function defaultSettings(): SceneSettings {
     version: 1, locale: 'zh', paletteId: p.id,
     light: p.light, ribbon: p.ribbon, atmosphere: p.atmosphere,
     mode: 'mixed', density: 75, speed: 50, ribbonWidth: 55, cameraMotion: 'drift',
+    treeType: 'starlight', topper: 'star', faces: defaultFaces(),
     photoIds: ['sample-0', 'sample-1', 'sample-2', 'sample-3', 'sample-4', 'sample-5', 'sample-6'],
     copy: {
-      zh: { title: 'Merry Christmas', subtitle: '把这一年的闪光时刻，挂在树上。', edition: 'DECEMBER 25' },
-      en: { title: 'Merry Christmas', subtitle: 'A tree of moments worth keeping.', edition: 'DECEMBER 25' },
+      zh: { title: 'Merry Christmas', subtitle: '把这一年的闪光时刻，挂在树上。', edition: 'DECEMBER 25', recipient: '', signature: '', preset: 'classic' },
+      en: { title: 'Merry Christmas', subtitle: 'A tree of moments worth keeping.', edition: 'DECEMBER 25', recipient: '', signature: '', preset: 'classic' },
     },
   };
 }
@@ -84,10 +92,12 @@ export function validateSettings(raw: unknown): SceneSettings {
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : fallback;
   const copy = structuredClone(base.copy);
   for (const locale of ['zh', 'en'] as const) {
-    for (const key of ['title', 'subtitle', 'edition'] as const) {
+    for (const key of ['title', 'subtitle', 'edition', 'recipient', 'signature'] as const) {
       const value = data.copy?.[locale]?.[key];
       if (typeof value === 'string') copy[locale][key] = value.slice(0, key === 'subtitle' ? 120 : 48);
     }
+    const savedPreset = data.copy?.[locale]?.preset;
+    copy[locale].preset = typeof savedPreset === 'string' && getPreset(savedPreset) ? savedPreset : 'custom';
   }
   return {
     ...base,
@@ -101,6 +111,9 @@ export function validateSettings(raw: unknown): SceneSettings {
     density: number(data.density, base.density), speed: number(data.speed, base.speed),
     ribbonWidth: number(data.ribbonWidth, base.ribbonWidth),
     photoIds: Array.isArray(data.photoIds) ? data.photoIds.filter((id): id is string => typeof id === 'string').slice(0, 12) : base.photoIds,
+    treeType: treeTypes.includes(data.treeType as TreeType) ? data.treeType! : base.treeType,
+    topper: toppers.includes(data.topper as Topper) ? data.topper! : base.topper,
+    faces: validateFaces(data.faces),
     copy,
   };
 }

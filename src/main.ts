@@ -8,14 +8,18 @@ import { exportMotionImage, type ImageExport } from './lib/motion-export';
 import { TreeScene } from './scene/tree';
 import { icon, mark } from './ui/icons';
 import { translator, type MessageKey } from './ui/i18n';
+import { treePanel, decorPanel, copyPanel } from './ui/custom-panels';
+import { customLabel } from './ui/custom-labels';
+import { copyPresets, facePhotos, type Face, type TreeType, type Topper, type Layout, type Ornament, type Tone } from './lib/customization';
 
-type Tab = 'style' | 'photos' | 'copy';
+type Tab = 'style' | 'tree' | 'decor' | 'photos' | 'copy';
 type View = 'fit' | Aspect;
 type Modal = 'guide' | 'export' | 'photo' | 'reset' | 'delete';
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let settings: SceneSettings = loadSettings();
 let t = translator(settings.locale);
 let tab: Tab = 'style';
+let editFace: Face = 'front';
 let view: View = 'fit';
 let clean = false;
 let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -57,7 +61,7 @@ function toast(message: string): void {
   toastTimer = window.setTimeout(() => element.classList.remove('visible'), 3600);
 }
 async function syncPhotos(): Promise<void> {
-  await scene.setPhotos(selectedPhotos());
+  await scene.setPhotos(selectedPhotos(), settings.faces);
   dirty = true;
 }
 function tButton(key: MessageKey, action: string, symbol: Parameters<typeof icon>[0], className = 'icon-button'): string {
@@ -114,7 +118,7 @@ function shell(): void {
       <aside class="inspector">
         <div class="inspector-heading"><h1>${t('settings')}</h1>${tButton('reset', 'reset', 'replay')}</div>
         <div class="tabs" role="tablist">
-          ${(['style', 'photos', 'copy'] as Tab[]).map((key, i) => `<button role="tab" aria-selected="${tab === key}" class="tab ${tab === key ? 'active' : ''}" data-tab="${key}" type="button">${icon((['palette', 'image', 'text'] as const)[i], 16)}${t(key)}</button>`).join('')}
+          ${(['style', 'tree', 'decor', 'photos', 'copy'] as Tab[]).map((key, i) => `<button role="tab" aria-selected="${tab === key}" class="tab ${tab === key ? 'active' : ''}" data-tab="${key}" type="button">${icon((['palette', 'tree', 'star', 'image', 'text'] as const)[i], 16)}${key === 'tree' || key === 'decor' ? customLabel(settings.locale, key) : t(key)}</button>`).join('')}
         </div>
         <div class="panel-content" id="panel-content" role="tabpanel"></div>
       </aside>
@@ -159,6 +163,9 @@ function slider(key: 'density' | 'ribbonWidth' | 'speed'): string {
 function renderPanel(): void {
   const panel = document.querySelector<HTMLElement>('#panel-content');
   if (!panel) return;
+  const focused = document.activeElement instanceof HTMLButtonElement && panel.contains(document.activeElement)
+    ? [...document.activeElement.attributes].filter(attribute => attribute.name.startsWith('data-')).map(attribute => [attribute.name, attribute.value])
+    : [];
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(button => {
     const active = button.dataset.tab === tab;
     button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active));
@@ -180,6 +187,10 @@ function renderPanel(): void {
         <div class="field-label camera-setting">${t('cameraMotion')}<div class="segmented">
           ${(['drift', 'turntable', 'still'] as CameraMotion[]).map(value => `<button type="button" data-camera-motion="${value}" class="${settings.cameraMotion === value ? 'selected' : ''}" aria-pressed="${settings.cameraMotion === value}">${t(value)}</button>`).join('')}
         </div></div>`);
+  } else if (tab === 'tree') {
+    panel.innerHTML = treePanel(settings);
+  } else if (tab === 'decor') {
+    panel.innerHTML = decorPanel(settings, editFace, selectedPhotos().map(photo => ({ ...photo, name: photoName(photo) })));
   } else if (tab === 'photos') {
     panel.innerHTML = `
       <button class="dropzone" data-action="upload" type="button">
@@ -197,15 +208,12 @@ function renderPanel(): void {
       }).join('')}</div>`, `<span class="count-label">${settings.photoIds.length}/12</span>`)}
       <p class="privacy-note">${icon('check', 15)}${t('privacy')}</p>`;
   } else {
-    const copy = settings.copy[settings.locale];
-    panel.innerHTML = `<p class="panel-hint">${t('copyHint')}</p>
-      <div class="copy-fields">
-      ${(['title', 'edition', 'subtitle'] as const).map(key => `<label class="field-label">${t(key)}
-        ${key === 'subtitle'
-          ? `<textarea data-copy="${key}" maxlength="120" rows="4">${escapeHtml(copy[key])}</textarea>`
-          : `<input data-copy="${key}" maxlength="48" value="${escapeHtml(copy[key])}" />`}
-      </label>`).join('')}
-      </div>`;
+    panel.innerHTML = `<p class="panel-hint">${t('copyHint')}</p>` + copyPanel(settings);
+  }
+  if (focused.length) {
+    const replacement = [...panel.querySelectorAll<HTMLButtonElement>('button')].find(button =>
+      focused.every(([name, value]) => button.getAttribute(name) === value));
+    replacement?.focus({ preventScroll: true });
   }
 }
 
@@ -439,7 +447,66 @@ app.addEventListener('click', event => {
   const button = (event.target as Element).closest<HTMLElement>('button');
   if (!button) return;
   const { action, tab: nextTab, palette, mode, photo, delete: deleteId, option, value } = button.dataset;
-  if (nextTab) { tab = nextTab as Tab; renderPanel(); return; }
+  if (nextTab) {
+    if (tab === 'decor' || nextTab === 'decor') scene.resetCamera();
+    tab = nextTab as Tab;
+    if (tab === 'decor') time = Math.max(time, 7);
+    dirty = true; renderPanel(); return;
+  }
+  if (button.dataset.treeType) {
+    settings.treeType = button.dataset.treeType as TreeType; persist(); renderPanel(); return;
+  }
+  if (button.dataset.topper) {
+    settings.topper = button.dataset.topper as Topper; persist(); renderPanel(); return;
+  }
+  if (button.dataset.face) {
+    editFace = button.dataset.face as Face; scene.resetCamera(); time = Math.max(time, 7);
+    dirty = true; renderPanel(); return;
+  }
+  const design = settings.faces[editFace];
+  if (button.dataset.layout) {
+    design.layout = button.dataset.layout as Layout;
+    scene.setFacePhotos(settings.faces); persist(); renderPanel(); return;
+  }
+  if (button.dataset.ornament) {
+    const kind = button.dataset.ornament as Ornament;
+    design.ornaments = design.ornaments.includes(kind) ? design.ornaments.filter(item => item !== kind) : [...design.ornaments, kind];
+    if (design.ornaments.length && settings.mode === 'photos') settings.mode = 'mixed';
+    persist(); renderPanel(); return;
+  }
+  if (button.dataset.tone) {
+    design.tone = button.dataset.tone as Tone; persist(); renderPanel(); return;
+  }
+  if (button.dataset.photoAssignment) {
+    design.photoIds = button.dataset.photoAssignment === 'auto' ? null : facePhotos(editFace, design, settings.photoIds);
+    scene.setFacePhotos(settings.faces); persist(); renderPanel(); return;
+  }
+  if (button.dataset.facePhoto) {
+    const id = button.dataset.facePhoto;
+    const ids = facePhotos(editFace, design, settings.photoIds);
+    if (!ids.includes(id) && ids.length >= 7) { toast(customLabel(settings.locale, 'maxSidePhotos')); return; }
+    design.photoIds = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id];
+    if (design.photoIds.length && settings.mode === 'ornaments') settings.mode = 'mixed';
+    scene.setFacePhotos(settings.faces); persist(); renderPanel(); return;
+  }
+  if (button.dataset.copyPreset) {
+    const preset = copyPresets.find(item => item.id === button.dataset.copyPreset);
+    if (preset) {
+      const copy = settings.copy[settings.locale];
+      [copy.title, copy.subtitle, copy.edition] = preset[settings.locale];
+      copy.preset = preset.id; persist(); renderPanel();
+    }
+    return;
+  }
+  if (button.dataset.suggestion) {
+    const field = button.dataset.field;
+    if (field === 'recipient' || field === 'signature' || field === 'title' || field === 'subtitle' || field === 'edition') {
+      settings.copy[settings.locale][field] = button.dataset.suggestion;
+      if (field === 'title' || field === 'subtitle' || field === 'edition') settings.copy[settings.locale].preset = 'custom';
+      persist(); renderPanel();
+    }
+    return;
+  }
   if (palette) {
     settings = applyPalette(settings, palette); persist(); renderPanel(); return;
   }
@@ -482,6 +549,10 @@ app.addEventListener('click', event => {
     case 'confirm-delete': {
       const id = pendingDelete; closeModal(); void removePhoto(id); break;
     }
+    case 'open-photos': tab = 'photos'; scene.resetCamera(); dirty = true; renderPanel(); break;
+    case 'all-sides':
+      for (const face of ['front', 'right', 'back', 'left'] as const) settings.faces[face] = structuredClone(design);
+      scene.setFacePhotos(settings.faces); persist(); renderPanel(); break;
     case 'upload': document.querySelector<HTMLInputElement>('#file-input')?.click(); break;
     case 'camera': scene.resetCamera(); dirty = true; break;
     case 'clean': toggleClean(); break;
@@ -511,8 +582,15 @@ app.addEventListener('input', event => {
     if (output) output.value = input.value;
     persist();
   }
-  if (copy === 'title' || copy === 'subtitle' || copy === 'edition') {
-    settings.copy[settings.locale][copy] = input.value; persist();
+  if (copy === 'title' || copy === 'subtitle' || copy === 'edition' || copy === 'recipient' || copy === 'signature') {
+    settings.copy[settings.locale][copy] = input.value;
+    if (copy === 'title' || copy === 'subtitle' || copy === 'edition') {
+      settings.copy[settings.locale].preset = 'custom';
+      document.querySelectorAll('[data-copy-preset]').forEach(button => {
+        button.classList.remove('selected'); button.setAttribute('aria-pressed', 'false');
+      });
+    }
+    persist();
   }
   if (input.id === 'timeline') {
     time = Number(input.value); playing = false; dirty = true; updateTransport();
@@ -548,6 +626,13 @@ app.addEventListener('drop', event => {
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && clean) toggleClean();
+  const target = event.target as HTMLElement;
+  if (!target.matches('[data-tab]') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-tab]')];
+  const index = buttons.indexOf(target as HTMLButtonElement);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+  event.preventDefault(); buttons[next].focus(); buttons[next].click();
 });
 
 shell();
@@ -574,7 +659,7 @@ function frame(now: number): void {
   lastPaint = now;
   if (playing) { time += dt; if (time >= 12) time = 3.5; }
   const canvas = document.querySelector<HTMLCanvasElement>('#scene-canvas');
-  if (canvas) scene.render(canvas, time, settings);
+  if (canvas) scene.render(canvas, time, settings, true, tab === 'decor' ? editFace : null);
   updateTransport(); dirty = false;
 }
 requestAnimationFrame(frame);

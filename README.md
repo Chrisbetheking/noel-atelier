@@ -2,16 +2,19 @@
 
 A browser-based Christmas photo tree studio. Arrange your memories in a luminous 3D tree, shape the palette, and export a silent motion card. Everything runs on the device.
 
-[Live studio](https://chrisbetheking.github.io/noel-atelier/) · [Demo video](https://github.com/Chrisbetheking/noel-atelier/releases/download/v1.0.0/Noel-Atelier-demo.mp4) · [简体中文](README.zh-CN.md)
+[Live studio](https://chrisbetheking.github.io/noel-atelier/) · [Demo video](https://github.com/Chrisbetheking/noel-atelier/releases/download/v1.2.0/Noel-Atelier-1.2.0-Vertical.mp4) · [简体中文](README.zh-CN.md)
 
 ![Noël Atelier studio preview](docs/studio-preview.png)
 
 ## Features
 
+- Four tree designs: starlight, forest fir, snowy fir, and crystal, with four topper choices
+- Independently arrange the front, right, back, and left sides using four layouts, five ornament types, and five color options
+- Assign photos automatically or manually to each side, or copy a design to all sides
+- Six bilingual greeting templates with editable recipient, sender, title, date, and greeting fields
 - Eight color collections and independent light, ribbon, and atmosphere colors
 - Photo, ornament, and mixed decorations with an interactive 3D view
 - Local photo library, drag and drop, and up to 12 selected photos
-- Editable bilingual titles, dates, and greetings
 - Portrait, landscape, and square video in 720p or 1080p
 - MP4 and WebM export where browser codecs are available
 - Looping animated WebP and experimental iPhone Live Photo resource-pair export
@@ -57,7 +60,9 @@ npm run test:e2e
 
 The checks cover linting, unit tests, a production build, browser interactions, local photo persistence, and video encoding. Browser tests can use an existing Chromium binary through `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`.
 
-See [architecture](docs/ARCHITECTURE.md), [contributing](CONTRIBUTING.md), and [release guide](docs/RELEASING.md).
+To render the vertical demo locally, install ffmpeg and Chromium, then run `npm run demo:render -- demo.mp4` with the development server stopped.
+
+See [customization](docs/CUSTOMIZATION.md), [architecture](docs/ARCHITECTURE.md), [contributing](CONTRIBUTING.md), and [release guide](docs/RELEASING.md).
 
 ## License
 
