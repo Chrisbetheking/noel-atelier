@@ -4,6 +4,8 @@ import type { PhotoRecord, SceneSettings } from '../lib/model';
 import { Backdrop } from './backdrop';
 import { paintCopy } from './typography';
 import { pineNeedles } from './needles';
+import { makeFaceDecorations, makeToppers, makeTreeVariant, disposeGroup } from './custom-scene';
+import { faces, facePhotos, type Face, type TreeType, type Topper, type FaceDesign } from '../lib/customization';
 
 const HEIGHT = 8.25;
 const RADIUS = 3.05;
@@ -15,6 +17,7 @@ type Card = {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   image: HTMLImageElement;
   roll: number;
+  angle: number;
 };
 
 function glowTexture(): THREE.CanvasTexture {
@@ -160,21 +163,7 @@ function makeRibbon(): THREE.BufferGeometry {
   return geometry;
 }
 
-function starGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [];
-  for (let i = 0; i < 16; i++) {
-    const vertex = (n: number) => {
-      const angle = Math.PI / 2 + n * Math.PI / 8;
-      const radius = n % 2 ? .075 : n % 4 === 0 ? .49 : .25;
-      return [Math.cos(angle) * radius, Math.sin(angle) * radius, 0];
-    };
-    positions.push(0, 0, .12, ...vertex(i), ...vertex(i + 1));
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
+
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -219,6 +208,11 @@ export class TreeScene {
   private readonly ribbonMaterial: THREE.ShaderMaterial;
   private readonly ribbon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly star: THREE.Group;
+  private readonly topperModels: Record<Topper, THREE.Group>;
+  private readonly originalCanopy = new THREE.Group();
+  private readonly variants = new Map<Exclude<TreeType, 'starlight'>, THREE.Group>();
+  private ornamentSignature = '';
+  private loadedPhotos = new Map<string, HTMLImageElement>();
   private readonly ribbonBase: Float32Array;
   private ribbonWidth = 55;
   private readonly renderer: THREE.WebGLRenderer | null;
@@ -252,11 +246,11 @@ export class TreeScene {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: {
         uLight: { value: new THREE.Color('#f8c8dc') }, uRibbon: { value: new THREE.Color('#e7b98c') },
-        uTime: { value: 0 }, uReveal: { value: 1 }, uDensity: { value: .75 }, uScale: { value: 1 },
+        uTime: { value: 0 }, uReveal: { value: 1 }, uDensity: { value: .75 }, uScale: { value: 1 }, uCanopy: { value: 1 },
       },
       vertexShader: `
         attribute float aSize; attribute float aKind; attribute float aPhase;
-        uniform float uTime, uReveal, uDensity, uScale;
+        uniform float uTime, uReveal, uDensity, uScale, uCanopy;
         uniform vec3 uLight, uRibbon;
         varying vec3 vColor; varying float vAlpha, vKind;
         void main() {
@@ -269,6 +263,7 @@ export class TreeScene {
             p.xz *= mix(1.20, 1., g);
             alpha = g * (1. - smoothstep(uDensity * 6.283 - .15, uDensity * 6.283 + .15, aPhase));
             if (aKind > 4.5) alpha *= .15;
+            alpha *= uCanopy;
           } else if (aKind < 1.5 || aKind > 5.5) {
             float h = clamp((p.y - .25) / 8.25, 0., 1.);
             alpha = (1. - smoothstep(uReveal - .025, uReveal + .025, h)) * smoothstep(0., .04, uReveal);
@@ -310,12 +305,13 @@ export class TreeScene {
     this.fiberMaterial = new THREE.LineBasicMaterial({
       color: '#f8c8dc', transparent: true, opacity: .065, blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    this.tree.add(new THREE.LineSegments(makeFibers(), this.fiberMaterial));
+    this.originalCanopy.add(new THREE.LineSegments(makeFibers(), this.fiberMaterial));
     this.needleMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true, transparent: true, opacity: .38, depthWrite: false,
       side: THREE.DoubleSide, roughness: .60, metalness: .18,
     });
-    this.tree.add(new THREE.Mesh(pineNeedles(HEIGHT, RADIUS, TIERS), this.needleMaterial));
+    this.originalCanopy.add(new THREE.Mesh(pineNeedles(HEIGHT, RADIUS, TIERS), this.needleMaterial));
+    this.tree.add(this.originalCanopy);
     this.ribbonMaterial = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color('#e7b98c') } },
       transparent: true, side: THREE.DoubleSide, depthWrite: false,
@@ -354,61 +350,37 @@ export class TreeScene {
 
     this.star = new THREE.Group();
     this.star.position.y = HEIGHT + .58;
-    this.star.add(new THREE.Mesh(starGeometry(), new THREE.MeshBasicMaterial({ color: '#ffe4b5', side: THREE.DoubleSide })));
+    this.topperModels = makeToppers();
+    this.star.add(...Object.values(this.topperModels));
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.glow, color: '#ffd6ac', blending: THREE.AdditiveBlending, transparent: true, opacity: .85, depthWrite: false,
     }));
     halo.scale.set(2, 2, 1); this.star.add(halo);
     this.tree.add(this.star);
-    this.makeOrnaments();
+
   }
 
   get accelerated(): boolean { return !!this.renderer; }
 
-  private makeOrnaments(): void {
-    const random = randomGenerator(521);
-    const dummy = new THREE.Object3D();
-    const sphere = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(1, 16, 12),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: .72, roughness: .23 }), 48,
-    );
-    const boxes = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: .48, roughness: .32 }), 18,
-    );
-    const bands = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: '#edc49a', metalness: .65, roughness: .28 }), 36,
-    );
-    const place = (i: number, count: number) => {
-      const t = .08 + ((i + .4) / count) * .82;
-      const a = i * 2.39996 + .2;
-      const r = RADIUS * Math.pow(1 - t, .83) * (1.00 + random() * .035);
-      return new THREE.Vector3(Math.sin(a) * r, .18 + t * HEIGHT, Math.cos(a) * r);
-    };
-    const colors = ['#edb0c5', '#d6a277', '#f2d2ae', '#b96383', '#ddc0cd'];
-    for (let i = 0; i < 48; i++) {
-      dummy.position.copy(place(i, 48));
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar(.075 + random() * .085);
-      dummy.updateMatrix(); sphere.setMatrixAt(i, dummy.matrix);
-      sphere.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+  private updateDesign(settings: SceneSettings): void {
+    const type = settings.treeType;
+    this.originalCanopy.visible = type === 'starlight';
+    if (type !== 'starlight' && !this.variants.has(type)) {
+      const variant = makeTreeVariant(type, HEIGHT, RADIUS);
+      this.variants.set(type, variant); this.tree.add(variant);
     }
-    for (let i = 0; i < 18; i++) {
-      const p = place(i + 3, 21);
-      p.x *= .97; p.z *= .97;
-      dummy.position.copy(p); dummy.rotation.set(.08, random() * .5, (random() - .5) * .25);
-      const s = .15 + random() * .085;
-      dummy.scale.set(s, s * .85, s); dummy.updateMatrix(); boxes.setMatrixAt(i, dummy.matrix);
-      boxes.setColorAt(i, new THREE.Color(colors[(i + 2) % colors.length]));
-      const q = dummy.quaternion.clone();
-      for (let j = 0; j < 2; j++) {
-        dummy.position.copy(p); dummy.quaternion.copy(q);
-        dummy.scale.set(j ? s * 1.02 : s * .19, s * .88, j ? s * .19 : s * 1.02);
-        dummy.updateMatrix(); bands.setMatrixAt(i * 2 + j, dummy.matrix);
+    for (const [key, group] of this.variants) group.visible = key === type;
+    this.pointMaterial.uniforms.uCanopy.value = type === 'starlight' ? 1 : .10;
+    for (const [key, model] of Object.entries(this.topperModels)) model.visible = key === settings.topper;
+    const signature = JSON.stringify([settings.faces, settings.light, settings.ribbon]);
+    if (signature !== this.ornamentSignature) {
+      this.ornamentSignature = signature;
+      for (const child of [...this.decorations.children]) {
+        this.decorations.remove(child);
+        if (child instanceof THREE.Group) disposeGroup(child);
       }
+      this.decorations.add(makeFaceDecorations(settings.faces, HEIGHT, RADIUS, settings.light, settings.ribbon));
     }
-    this.decorations.add(sphere, boxes, bands);
   }
 
   resetCamera(): void { this.yaw = 0; this.pitch = 0; this.zoom = 1; }
@@ -418,7 +390,7 @@ export class TreeScene {
   }
   magnify(delta: number): void { this.zoom = clamp(this.zoom * Math.exp(delta * .001), .75, 1.45); }
 
-  async setPhotos(photos: PhotoRecord[]): Promise<void> {
+  async setPhotos(photos: PhotoRecord[], designs: Record<Face, FaceDesign>): Promise<void> {
     const version = ++this.photoVersion;
     const activeUrls = new Set(photos.map(photo => photo.url));
     for (const url of this.imageCache.keys()) if (!activeUrls.has(url)) this.imageCache.delete(url);
@@ -431,36 +403,54 @@ export class TreeScene {
       try { return { photo, image: await promise }; } catch { return null; }
     }));
     if (version !== this.photoVersion) return;
+    this.loadedPhotos = new Map(images.filter(entry => entry !== null).map(entry => [entry.photo.id, entry.image]));
+    this.setFacePhotos(designs);
+  }
+
+  setFacePhotos(designs: Record<Face, FaceDesign>): void {
     for (const card of this.cards) {
       this.photoGroup.remove(card.mesh);
       card.mesh.geometry.dispose(); card.mesh.material.map?.dispose(); card.mesh.material.dispose();
     }
     this.cards = [];
-    const angles = [-.70, .68, -.27, .87, -.86, .26, -.48, .72, -.12, .52, -.63, .04];
-    images.forEach((entry, i) => {
-      if (!entry) return;
-      const t = .12 + i / Math.max(1, images.length - 1) * .70;
-      const a = angles[i % angles.length];
-      const r = RADIUS * Math.pow(1 - t, .83) * 1.045;
-      const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(.75, .92),
-        new THREE.MeshBasicMaterial({ map: cardTexture(entry.image), side: THREE.DoubleSide, transparent: true }),
-      );
-      mesh.position.set(Math.sin(a) * r, .25 + t * HEIGHT, Math.cos(a) * r);
-      mesh.renderOrder = 5;
-      this.photoGroup.add(mesh);
-      this.cards.push({ id: entry.photo.id, mesh, image: entry.image, roll: Math.sin(i * 4.2) * .12 });
-    });
+    const available = [...this.loadedPhotos.keys()];
+    for (const [faceIndex, face] of faces.entries()) {
+      const ids = facePhotos(face, designs[face], available);
+      ids.forEach((id, i) => {
+        const image = this.loadedPhotos.get(id);
+        if (!image) return;
+        const positions = {
+          gallery: [[.14, -.45], [.24, .46], [.35, -.17], [.45, .57], [.55, -.51], [.65, .24], [.75, -.20]],
+          balanced: [[.18, -.39], [.34, .39], [.51, -.34], [.68, .20]],
+          festive: [[.25, -.26], [.54, .27]],
+          minimal: [[.38, 0]],
+        }[designs[face].layout];
+        const slots = ids.length > positions.length
+          ? [[.14, -.45], [.24, .46], [.35, -.17], [.45, .57], [.55, -.51], [.65, .24], [.75, -.20]]
+          : positions;
+        const [t, offset] = slots[i % slots.length];
+        const a = faceIndex * Math.PI / 2 + offset;
+        const r = RADIUS * Math.pow(1 - t, .83) * 1.065;
+        const mesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(.75 * (1 - t * .22), .92 * (1 - t * .22)),
+          new THREE.MeshBasicMaterial({ map: cardTexture(image), side: THREE.DoubleSide, transparent: true }),
+        );
+        mesh.position.set(Math.sin(a) * r, .25 + t * HEIGHT, Math.cos(a) * r);
+        mesh.renderOrder = 5;
+        this.photoGroup.add(mesh);
+        this.cards.push({ id, mesh, image, roll: Math.sin(i * 4.2 + faceIndex) * .10, angle: a });
+      });
+    }
   }
 
   pickPhoto(x: number, y: number): string | null {
     if (!this.photoGroup.visible) return null;
     this.raycaster.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), this.camera);
-    const hits = this.raycaster.intersectObjects(this.cards.map(card => card.mesh));
+    const hits = this.raycaster.intersectObjects(this.cards.filter(card => card.mesh.visible).map(card => card.mesh));
     return hits.length ? this.cards.find(card => card.mesh === hits[0].object)?.id ?? null : null;
   }
 
-  render(target: HTMLCanvasElement, seconds: number, settings: SceneSettings, includeCopy = true): void {
+  render(target: HTMLCanvasElement, seconds: number, settings: SceneSettings, includeCopy = true, focus: Face | null = null): void {
     const width = target.width, height = target.height;
     if (!width || !height) return;
     const ctx = target.getContext('2d', { alpha: false })!;
@@ -482,7 +472,9 @@ export class TreeScene {
     const reveal = smoothstep(0, 3.35, t);
     const motion = settings.cameraMotion === 'turntable' ? (seconds - 3.5) / 8.5 * TAU
       : settings.cameraMotion === 'drift' ? Math.sin(t * .32) * .48 : 0;
-    this.tree.rotation.y = this.yaw + motion;
+    this.tree.rotation.y = this.yaw + (focus ? -faces.indexOf(focus) * Math.PI / 2 : motion);
+    this.updateDesign(settings);
+    for (const variant of this.variants.values()) variant.scale.y = Math.max(.001, reveal);
     this.pointMaterial.uniforms.uLight.value.set(settings.light);
     this.pointMaterial.uniforms.uRibbon.value.set(settings.ribbon);
     this.pointMaterial.uniforms.uTime.value = t;
@@ -511,12 +503,16 @@ export class TreeScene {
       positions.needsUpdate = true;
       this.ribbon.geometry.computeVertexNormals();
     }
-    this.star.visible = reveal > .72;
+    this.star.visible = reveal > .72 && settings.topper !== 'none';
     this.star.scale.setScalar(Math.max(.001, smoothstep(.72, 1, reveal)));
     this.decorations.visible = settings.mode !== 'photos' && reveal > .62;
     this.photoGroup.visible = settings.mode !== 'ornaments' && reveal > .76;
     const inverse = this.tree.quaternion.clone().invert();
     for (const card of this.cards) {
+      const normal = new THREE.Vector3(Math.sin(card.angle), 0, Math.cos(card.angle)).applyQuaternion(this.tree.quaternion);
+      const facing = normal.z;
+      card.mesh.visible = facing > .36;
+      card.mesh.material.opacity = smoothstep(.36, .78, facing);
       card.mesh.quaternion.copy(inverse).multiply(this.camera.quaternion)
         .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), card.roll));
     }
@@ -530,7 +526,7 @@ export class TreeScene {
       this.renderer.render(this.scene, this.camera);
       ctx.drawImage(this.renderer.domElement, 0, 0, width, height);
     } else this.paintFallback(ctx, width, height, settings, reveal);
-    if (includeCopy) paintCopy(ctx, width, height, settings.copy[settings.locale], settings.light, smoothstep(.35, .90, reveal));
+    if (includeCopy) paintCopy(ctx, width, height, settings.copy[settings.locale], settings.light, smoothstep(.35, .90, reveal), settings.locale);
   }
 
   private paintFallback(ctx: CanvasRenderingContext2D, width: number, height: number, settings: SceneSettings, reveal: number): void {
@@ -548,23 +544,106 @@ export class TreeScene {
     c.globalCompositeOperation = 'lighter'; c.fillStyle = settings.light;
     c.globalAlpha = .65 * reveal;
     for (let i = 0; i < attr.count; i += 3) {
-      if (kinds.getX(i) < .5 && attr.getY(i) / HEIGHT > reveal) continue;
+      if (kinds.getX(i) < .5 && (attr.getY(i) / HEIGHT > reveal || settings.treeType !== 'starlight')) continue;
       const p = pixel(attr.getX(i), attr.getY(i), attr.getZ(i));
       c.fillRect(p[0], p[1], Math.max(1, height / 850), Math.max(1, height / 850));
     }
-    c.globalAlpha = reveal; c.fillStyle = settings.ribbon;
-    for (let i = 0; i < 16; i++) {
-      const a = Math.PI / 2 + i * Math.PI / 8, r = i % 2 ? .075 : i % 4 === 0 ? .49 : .25;
-      const p = pixel(Math.cos(a) * r, HEIGHT + .58 + Math.sin(a) * r, 0);
-      if (!i) { c.beginPath(); c.moveTo(...p); } else c.lineTo(...p);
+    c.globalCompositeOperation = 'source-over';
+    const transform = new THREE.Matrix4(), position = new THREE.Vector3(), color = new THREE.Color();
+    const drawInstances = (mesh: THREE.InstancedMesh, visit: (x: number, y: number, index: number) => void) => {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, transform); position.setFromMatrixPosition(transform);
+        if (position.y / HEIGHT > reveal) continue;
+        if (mesh.instanceColor) { mesh.getColorAt(i, color); c.fillStyle = color.getStyle(); c.strokeStyle = color.getStyle(); }
+        const p = pixel(position.x, position.y, position.z); visit(p[0], p[1], i);
+      }
+    };
+    if (settings.treeType !== 'starlight') {
+      c.globalAlpha = .85;
+      this.variants.get(settings.treeType)?.traverse(object => {
+        if (!(object instanceof THREE.InstancedMesh)) return;
+        if (!object.instanceColor) { c.fillStyle = '#dbe9ee'; c.strokeStyle = '#dbe9ee'; }
+        drawInstances(object, (x, y, i) => {
+          const s = height * .012;
+          if (settings.treeType === 'crystal') {
+            c.beginPath(); c.moveTo(x, y - s * 1.7); c.lineTo(x + s * .45, y);
+            c.lineTo(x, y + s); c.lineTo(x - s * .45, y); c.closePath(); c.fill();
+          } else {
+            c.lineWidth = Math.max(1, height / 850);
+            for (let k = -2; k <= 2; k++) {
+              c.beginPath(); c.moveTo(x, y + s * .4);
+              c.lineTo(x + k * s * .35, y - s * (.55 + ((i + k + 2) % 3) * .12)); c.stroke();
+            }
+          }
+        });
+      });
     }
-    c.closePath(); c.fill();
-    if (settings.mode !== 'ornaments') for (const card of this.cards) {
+    c.globalAlpha = reveal;
+    if (settings.ribbonWidth > 0) {
+      c.strokeStyle = settings.ribbon; c.lineWidth = Math.max(1, height * .004 * settings.ribbonWidth / 55);
+      c.beginPath();
+      for (let i = 0; i <= 400; i++) {
+        const t = i / 400 * reveal, a = t * TAU * 4.15 + .3;
+        const r = RADIUS * Math.pow(Math.max(.003, 1 - t), .83) * 1.02;
+        const p = pixel(Math.cos(a) * r, .25 + t * HEIGHT, Math.sin(a) * r);
+        if (!i) c.moveTo(...p); else c.lineTo(...p);
+      }
+      c.stroke();
+    }
+    if (settings.mode !== 'photos' && reveal > .62) this.decorations.traverse(object => {
+      if (!(object instanceof THREE.InstancedMesh)) return;
+      const kind = object.userData.kind as string | undefined;
+      if (!kind) return;
+      drawInstances(object, (x, y) => {
+        const s = height * .012;
+        c.beginPath();
+        if (kind === 'gift') c.rect(x - s, y - s, s * 2, s * 2);
+        else if (kind === 'star' || kind === 'snowflake') {
+          for (let i = 0; i < 10; i++) {
+            const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * .4 : s * 1.3;
+            const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+            if (!i) c.moveTo(px, py); else c.lineTo(px, py);
+          }
+          c.closePath();
+        } else if (kind === 'bell') {
+          c.moveTo(x - s, y + s * .7); c.quadraticCurveTo(x - s * .6, y - s * 1.5, x, y - s);
+          c.quadraticCurveTo(x + s * .6, y - s * 1.5, x + s, y + s * .7); c.closePath();
+        } else c.arc(x, y, s, 0, TAU);
+        c.fill();
+      });
+    });
+    if (settings.topper !== 'none' && reveal > .72) {
+      c.fillStyle = settings.ribbon; c.strokeStyle = settings.ribbon;
+      const center = pixel(0, HEIGHT + .58, 0), s = height * .027;
+      c.beginPath();
+      if (settings.topper === 'bow') {
+        c.ellipse(center[0] - s * .55, center[1], s * .55, s * .36, -.3, 0, TAU);
+        c.ellipse(center[0] + s * .55, center[1], s * .55, s * .36, .3, 0, TAU); c.fill();
+      } else if (settings.topper === 'snowflake') {
+        c.lineWidth = Math.max(1, s * .12);
+        for (let i = 0; i < 6; i++) {
+          const a = i * TAU / 6;
+          c.moveTo(...center); c.lineTo(center[0] + Math.cos(a) * s, center[1] + Math.sin(a) * s);
+        }
+        c.stroke();
+      } else {
+        for (let i = 0; i < 16; i++) {
+          const a = Math.PI / 2 + i * Math.PI / 8, r = i % 2 ? s * .19 : i % 4 ? s * .56 : s;
+          const x = center[0] + Math.cos(a) * r, y = center[1] + Math.sin(a) * r;
+          if (!i) c.moveTo(x, y); else c.lineTo(x, y);
+        }
+        c.closePath(); c.fill();
+      }
+    }
+    if (settings.mode !== 'ornaments' && reveal > .76) for (const card of this.cards) {
+      if (!card.mesh.visible) continue;
       const p = pixel(card.mesh.position.x, card.mesh.position.y, card.mesh.position.z);
       const size = height * .055;
+      c.globalAlpha = card.mesh.material.opacity;
       c.fillStyle = '#eedbc6'; c.fillRect(p[0] - size / 2, p[1] - size / 2, size, size * 1.23);
       c.drawImage(card.image, p[0] - size * .44, p[1] - size * .44, size * .88, size * .95);
     }
+    c.globalAlpha = 1;
     ctx.drawImage(this.fallbackCanvas, 0, 0);
   }
 }

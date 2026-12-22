@@ -2,16 +2,20 @@
 
 在浏览器中制作发光的 3D 圣诞相片树，搭配祝福文字，导出动态贺卡。所有处理均在本机完成。
 
-[在线创作台](https://chrisbetheking.github.io/noel-atelier/) · [示范视频](https://github.com/Chrisbetheking/noel-atelier/releases/download/v1.0.0/Noel-Atelier-demo.mp4) · [English](README.md)
+[在线创作台](https://chrisbetheking.github.io/noel-atelier/) · [示范视频](https://github.com/Chrisbetheking/noel-atelier/releases/download/v1.2.0/Noel-Atelier-1.2.0-Vertical.mp4) · [English](README.md)
 
 ![创作台预览](docs/studio-preview.png)
 
 ## 功能
 
+- 四种树型，包括星光、森林冷杉、雪覆松林、水晶幻树，另有四种树顶选项
+- 正面、右侧、背面、左侧可分别选择四种布置方式、五类装饰物和五种装饰配色
+- 每面可自动分配或手动选择相片，也可将本面设计应用到全部四面
+- 六套中英文祝福模板，称呼、署名、标题、日期和祝福均可自行填写或点选建议
 - 八套精选色系，支持自定义星光、缎带和氛围颜色
 - 相片、装饰物及混合模式，支持旋转和缩放预览
 - 本地相片图库、拖放上传，最多选择 12 张
-- 中英文切换，分别编辑标题、日期和祝福
+- 中英文切换，各语言文案独立保存
 - 横屏、竖屏、方形画面，支持 720p 和 1080p
 - 浏览器支持相应编码时可导出 MP4 或 WebM
 - 支持循环动态 WebP 和实验性 iPhone 实况照片配对资源导出
@@ -57,7 +61,9 @@ npm run test:e2e
 
 检查包含代码规范、单元测试、生产构建，以及浏览器交互、相片持久化和视频编码测试。已有 Chromium 时可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定路径。
 
-详见[架构](docs/ARCHITECTURE.md)、[贡献指南](CONTRIBUTING.md)与[发布指南](docs/RELEASING.md)。
+如需重新生成竖屏示范视频，安装 ffmpeg 和 Chromium 后，在开发服务器停止时运行 `npm run demo:render -- demo.mp4`。
+
+详见[布置说明](docs/CUSTOMIZATION.md)、[架构](docs/ARCHITECTURE.md)、[贡献指南](CONTRIBUTING.md)与[发布指南](docs/RELEASING.md)。
 
 ## 许可证
 
