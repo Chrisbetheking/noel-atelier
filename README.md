@@ -2,7 +2,7 @@
 
 A browser-based Christmas photo tree studio. Arrange your memories in a luminous 3D tree, shape the palette, and export a silent motion card. Everything runs on the device.
 
-[简体中文](README.zh-CN.md)
+[Live studio](https://chrisbetheking.github.io/noel-atelier/) · [Demo video](https://github.com/Chrisbetheking/noel-atelier/releases/download/v1.0.0/Noel-Atelier-demo.mp4) · [简体中文](README.zh-CN.md)
 
 ![Noël Atelier studio preview](docs/studio-preview.png)
 

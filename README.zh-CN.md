@@ -2,7 +2,7 @@
 
 在浏览器中制作发光的 3D 圣诞相片树，搭配祝福文字，导出动态贺卡。所有处理均在本机完成。
 
-[English](README.md)
+[在线创作台](https://chrisbetheking.github.io/noel-atelier/) · [示范视频](https://github.com/Chrisbetheking/noel-atelier/releases/download/v1.0.0/Noel-Atelier-demo.mp4) · [English](README.md)
 
 ![创作台预览](docs/studio-preview.png)
 
